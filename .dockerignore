@@ -1,0 +1,10 @@
+.venv
+tools
+tests
+data
+.env
+*.env
+esphome
+**/__pycache__
+.pytest_cache
+.coverage

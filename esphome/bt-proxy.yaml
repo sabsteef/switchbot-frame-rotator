@@ -1,0 +1,16 @@
+# Add this to the ESPHome config of an ESP32 near the frame (do not replace the whole config).
+# The ESP32 becomes a Bluetooth proxy that the container uses to wake the frame.
+
+esp32:
+  framework:
+    type: esp-idf          # needed for Bluetooth; switching from arduino may need one USB flash
+
+esp32_ble_tracker:
+  scan_parameters:
+    active: true
+
+bluetooth_proxy:
+  active: true             # required: allows connections, not just listening
+
+# Do not use web_server: on the same ESP: it uses too much memory together with Bluetooth.
+# The key under api: encryption: is ESP_NOISE_PSK in the container's .env.

@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Lijst">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Lijst</title>
+<style>
+  :root {
+    --bg: #111; --card: #1c1c1e; --card2: #2c2c2e; --text: #f2f2f7; --muted: #8e8e93;
+    --accent: #0a84ff; --danger: #ff453a; --ok: #30d158; --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  body { padding: env(safe-area-inset-top) 0 calc(90px + env(safe-area-inset-bottom)); }
+  header { padding: 14px 16px 6px; display: flex; align-items: center; justify-content: space-between; }
+  h1 { font-size: 30px; margin: 0; font-weight: 700; }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--card2);
+    color: var(--text); cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--danger); }
+  button.icon { padding: 8px 12px; font-size: 18px; }
+  .card { background: var(--card); border-radius: var(--radius); margin: 10px 16px; padding: 14px; }
+  .now { display: flex; gap: 14px; align-items: center; }
+  .now img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; background: var(--card2); }
+  .now .info { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .error { color: var(--danger); font-size: 14px; margin-top: 8px; word-break: break-word; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding: 6px 16px 10px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; padding: 8px 14px; border-radius: 20px; background: var(--card); font-size: 15px; white-space: nowrap; }
+  .chip.active { background: var(--text); color: #000; font-weight: 600; }
+  .chip .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
+    margin-left: 6px; vertical-align: middle; }
+  .albumbar { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; min-height: 40px; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 0 3px; }
+  @media (min-width: 700px) { .grid { grid-template-columns: repeat(5, 1fr); } }
+  .tile { position: relative; aspect-ratio: 4/3; background: var(--card); overflow: hidden; }
+  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .tile .badge { position: absolute; left: 6px; bottom: 6px; background: var(--ok); color: #000;
+    font-size: 11px; font-weight: 700; padding: 2px 6px; border-radius: 6px; }
+  .empty { text-align: center; padding: 50px 24px; color: var(--muted); }
+  .fab { position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex; gap: 10px; }
+  .fab button { flex: 1; padding: 15px; font-size: 17px; border-radius: 14px; box-shadow: 0 6px 20px #0008; }
+  .sheet-bg { position: fixed; inset: 0; background: #0009; display: none; z-index: 10; }
+  .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); z-index: 11;
+    border-radius: 18px 18px 0 0; padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+    transform: translateY(100%); transition: transform .25s; max-height: 85vh; overflow-y: auto; }
+  .sheet.open { transform: none; }
+  .sheet h2 { margin: 0 0 12px; font-size: 20px; }
+  .sheet .preview { width: 100%; border-radius: 10px; margin-bottom: 12px; }
+  .sheet .actions { display: flex; flex-direction: column; gap: 8px; }
+  .sheet .actions button { padding: 14px; font-size: 17px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 10px 0;
+    border-bottom: 1px solid var(--card2); gap: 12px; }
+  .row:last-child { border-bottom: 0; }
+  select, input[type=text], input[type=password] { font: inherit; background: var(--card2); color: var(--text);
+    border: 0; border-radius: 10px; padding: 10px 12px; }
+  input[type=text], input[type=password] { width: 100%; }
+  .switch { position: relative; width: 51px; height: 31px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: var(--card2); border-radius: 31px; transition: .2s; }
+  .switch span::before { content: ""; position: absolute; width: 27px; height: 27px; left: 2px; top: 2px;
+    background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + span { background: var(--ok); }
+  .switch input:checked + span::before { transform: translateX(20px); }
+  .login { max-width: 360px; margin: 18vh auto 0; padding: 24px; text-align: center; }
+  .login input { margin: 18px 0 12px; text-align: center; }
+  .login button { width: 100%; }
+  .toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%);
+    background: var(--card2); padding: 10px 16px; border-radius: 12px; z-index: 20; display: none;
+    box-shadow: 0 6px 20px #0008; max-width: 90vw; }
+  .progress { height: 4px; background: var(--card2); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+  .progress div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  .hint { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  .sheet h3.sub { font-size: 15px; color: var(--muted); font-weight: 600; margin: 18px 0 2px; text-transform: uppercase; letter-spacing: .04em; }
+  input[type=time] { font: inherit; background: var(--card2); color: var(--text); border: 0; border-radius: 10px; padding: 8px 10px; color-scheme: dark; }
+  .check-lg { width: 24px; height: 24px; accent-color: var(--ok); flex: none; }
+  .row[hidden], #people[hidden] { display: none; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:active { transform: scale(.97); }
+  button:disabled { opacity: .45; }
+  .tile { border: 0; padding: 0; border-radius: 0; display: block; width: 100%; cursor: pointer; }
+  .tile .check { position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid #fff; background: #0004; display: none; }
+  .selecting .tile .check { display: block; }
+  .tile.sel .check { background: var(--accent); border-color: var(--accent); }
+  .tile.sel .check::after { content: "✓"; color: #fff; font-size: 15px; font-weight: 700;
+    position: absolute; inset: 0; display: grid; place-items: center; }
+  .tile.sel img { opacity: .7; }
+  .tile .edited { position: absolute; right: 6px; bottom: 6px; background: #000a; color: #fff;
+    font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+  .drop { outline: 3px dashed var(--accent); outline-offset: -10px; }
+  /* editor */
+  .editor { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: var(--bg); z-index: 15;
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .editor[hidden], .fab[hidden], .ctl[hidden] { display: none; }
+  .editor .top { flex: none; display: flex; justify-content: space-between; align-items: center; padding: 8px 16px; }
+  /* The photo never takes more than ~38% of the screen height, so the controls stay reachable. */
+  .editor .stage { --ar: 4 / 3; --arn: 1.3333; flex: none; position: relative; margin: 0 auto 6px; aspect-ratio: var(--ar);
+    width: min(calc(100% - 32px), calc(38vh * var(--arn))); width: min(calc(100% - 32px), calc(38dvh * var(--arn)));
+    background: #000; border-radius: 10px; overflow: hidden; }
+  .editor .stage img { width: 100%; height: 100%; object-fit: contain; display: block; transition: opacity .15s;
+    pointer-events: none; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+  .editor .stage.busy img { opacity: .6; }
+  .editor .stage.cropping { touch-action: none; cursor: grab; background: #000; }
+  .editor .stage.cropping:active { cursor: grabbing; }
+  .cropbox { position: absolute; border: 2px solid #fff; border-radius: 2px; pointer-events: none;
+    box-shadow: 0 0 0 100vmax #000a; }
+  .cropbox::before, .cropbox::after { content: ""; position: absolute; inset: 33.3% 0; border: solid #fff6; border-width: 1px 0; }
+  .cropbox::after { inset: 0 33.3%; border-width: 0 1px; }
+  .stagebtn { position: absolute; right: 8px; bottom: 8px; padding: 6px 10px; font-size: 13px; background: #000b; color: #fff; }
+  .stagebtn[aria-pressed=true] { background: var(--accent); }
+  .stagehint { text-align: center; font-size: 13px; color: var(--muted); margin: 2px 16px 4px; flex: none; }
+  .stagehint[hidden], .cropbox[hidden], .stagebtn[hidden] { display: none; }
+  .editor .controls { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--card2);
+    overscroll-behavior: contain; padding: 8px 16px 16px; }
+  .ctl { padding: 10px 0; border-bottom: 1px solid var(--card2); }
+  .ctl:last-child { border-bottom: 0; }
+  .ctl label, .ctl .lbl { display: flex; justify-content: space-between; font-size: 15px; margin-bottom: 6px; }
+  .ctl output { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ctl input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+  .ends { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: -2px; }
+  .seg { display: flex; background: var(--card2); border-radius: 10px; padding: 2px; }
+  .seg button { flex: 1; background: none; padding: 8px; }
+  .seg button[aria-pressed=true] { background: var(--card); font-weight: 600; box-shadow: 0 1px 4px #0006; }
+  .btnrow { display: flex; gap: 8px; }
+  .btnrow button { flex: 1; }
+  .editor .bottom { flex: none; display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--card2); }
+  /* Phone held sideways: photo left, controls right. */
+  @media (orientation: landscape) and (max-height: 560px) {
+    .editor { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto; }
+    .editor .top { grid-column: 1 / -1; }
+    .editor .stage { grid-column: 1; grid-row: 2 / 4; align-self: center; width: min(calc(100% - 32px), calc((100dvh - 80px) * var(--arn))); }
+    .editor .controls { grid-column: 2; grid-row: 2; }
+    .editor .bottom { grid-column: 2; grid-row: 3; }
+  }
+  .editor .bottom button { flex: 1; padding: 13px; }
+</style>
+</head>
+<body>
+
+<div id="login" class="login" hidden>
+  <h1>Lijst</h1>
+  <p class="muted">Voer je toegangscode in.</p>
+  <input id="token" type="password" autocomplete="current-password" placeholder="Toegangscode">
+  <button class="primary" onclick="doLogin()">Inloggen</button>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <h1>Lijst</h1>
+    <button class="icon" onclick="openSettings()" aria-label="Instellingen">⚙︎</button>
+  </header>
+
+  <div class="card">
+    <div class="now">
+      <img id="nowImg" alt="">
+      <div class="info">
+        <div><b>Nu op de lijst</b></div>
+        <div class="muted" id="nowText">-</div>
+        <div class="muted" id="nextText"></div>
+      </div>
+    </div>
+    <div id="errText" class="error" hidden></div>
+    <div id="upProgress" hidden>
+      <div class="muted" id="upText"></div>
+      <div class="progress"><div id="upBar"></div></div>
+    </div>
+  </div>
+
+  <div class="chips" id="chips"></div>
+  <div class="albumbar">
+    <span class="muted" id="albumInfo"></span>
+    <span id="albumTools"></span>
+  </div>
+  <div class="grid" id="grid"></div>
+  <div class="empty" id="empty" hidden>Nog geen foto's.<br>Tik op "Foto's toevoegen".</div>
+
+  <div class="fab" id="fabMain">
+    <button onclick="nextNow()">Volgende</button>
+    <button class="primary" onclick="document.getElementById('file').click()">Foto's toevoegen</button>
+  </div>
+  <div class="fab" id="fabSel" hidden>
+    <button onclick="bulkMove()" id="selMove" disabled>Verplaatsen</button>
+    <button class="danger" onclick="bulkDelete()" id="selDel" disabled>Verwijderen</button>
+  </div>
+  <input id="file" type="file" accept="image/*" multiple hidden onchange="upload(this.files)">
+</div>
+
+<div class="editor" id="editor" hidden role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <div class="top">
+    <button onclick="closeEditor()">Annuleren</button>
+    <b id="edTitle">Bewerken</b>
+    <button onclick="resetEdits()">Herstel</button>
+  </div>
+  <div class="stage" id="edStage"><img id="edImg" alt="Voorbeeld van de bewerkte foto" draggable="false">
+    <div class="cropbox" id="edBox" hidden aria-hidden="true"></div>
+    <button class="stagebtn" id="edResult" hidden onclick="toggleResult()">Resultaat</button>
+  </div>
+  <div class="stagehint" id="edHint" hidden>Sleep het kader naar het stuk dat je wilt zien</div>
+  <div class="controls">
+    <div class="ctl">
+      <div class="lbl">Draaien</div>
+      <div class="btnrow">
+        <button onclick="rotate(-90)" aria-label="Linksom draaien">↺ Links</button>
+        <button onclick="rotate(90)" aria-label="Rechtsom draaien">Rechts ↻</button>
+      </div>
+      <label for="edAngle" style="margin-top:12px">Rechtzetten <output id="edAngleV">0°</output></label>
+      <input id="edAngle" type="range" min="-15" max="15" step="0.5" oninput="setEdit('angle', +this.value)" ondblclick="setEdit('angle', 0)">
+      <div class="ends"><span>↺ Iets linksom</span><span>Iets rechtsom ↻</span></div>
+    </div>
+    <div class="ctl">
+      <label for="edBright">Licht <output id="edBrightV">0</output></label>
+      <input id="edBright" type="range" min="-60" max="60" step="5" oninput="setEdit('brightness', +this.value)">
+      <div class="ends"><span>Donkerder</span><span>Lichter</span></div>
+    </div>
+    <div class="ctl">
+      <label for="edContrast">Contrast <output id="edContrastV">0</output></label>
+      <input id="edContrast" type="range" min="-60" max="60" step="5" oninput="setEdit('contrast', +this.value)">
+      <div class="ends"><span>Zachter</span><span>Sterker</span></div>
+    </div>
+    <div class="ctl">
+      <label for="edSat">Kleur <output id="edSatV">0</output></label>
+      <input id="edSat" type="range" min="-100" max="100" step="10" oninput="setEdit('saturation', +this.value)">
+      <div class="ends"><span>Minder kleur</span><span>Meer kleur</span></div>
+    </div>
+    <div class="ctl row">
+      <span>Zwart-wit</span>
+      <label class="switch"><input id="edBw" type="checkbox" aria-label="Zwart-wit" onchange="setEdit('bw', this.checked)"><span></span></label>
+    </div>
+    <div class="ctl">
+      <div class="lbl">Passen</div>
+      <div class="seg" role="group" aria-label="Passen">
+        <button id="edFill" onclick="setEdit('fit', 'fill')">Vullen (bijsnijden)</button>
+        <button id="edFit" onclick="setEdit('fit', 'fit')">Hele foto</button>
+      </div>
+    </div>
+    <div class="ctl" id="edCrop">
+      <label for="edZoom">Inzoomen <output id="edZoomV">1×</output></label>
+      <input id="edZoom" type="range" min="1" max="4" step="0.1" oninput="setCrop({ zoom: +this.value })">
+      <div class="ends"><span>Hele breedte</span><span>Dichterbij</span></div>
+    </div>
+  </div>
+  <div class="bottom">
+    <button onclick="saveEdits(false)" id="edSave">Opslaan</button>
+    <button class="primary" onclick="saveEdits(true)" id="edSaveShow">Opslaan + op lijst</button>
+  </div>
+</div>
+
+<div class="sheet-bg" id="sheetBg" onclick="closeSheet()"></div>
+<div class="sheet" id="sheet"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const S = { albums: [], photos: [], status: null, album: null, selecting: false, sel: new Set() }; // album null = alles
+const DEFAULT_EDITS = { rotate: 0, brightness: 0, contrast: 0, saturation: 0, bw: false, fit: null, focus_x: 0.5, focus_y: 0.5, zoom: 1, angle: 0 };
+// Changes when a photo is edited, so the browser fetches the new thumbnail.
+function ver(p) { const s = JSON.stringify(p?.edits || {}); let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
+const isEdited = (p) => Object.entries(p.edits || {}).some(([k, v]) => DEFAULT_EDITS[k] !== v && !(k === "fit" && v === null));
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { credentials: "same-origin", ...opts,
+    headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {} });
+  if (r.status === 401) { showLogin(); throw new Error("Niet ingelogd"); }
+  const data = r.headers.get("content-type")?.includes("json") ? await r.json() : null;
+  if (!r.ok) throw new Error(data?.detail || `Fout ${r.status}`);
+  return data;
+}
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function toast(msg, ms = 2500) { const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", ms); }
+function fmtTime(ts) { if (!ts) return "-"; const d = new Date(ts * 1000);
+  const today = new Date().toDateString() === d.toDateString();
+  return (today ? "vandaag " : d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" }) + " ")
+    + d.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }); }
+function fmtInterval(m) { return m < 60 ? `${m} min` : m % 1440 === 0 ? `${m / 1440} dag${m > 1440 ? "en" : ""}` : `${m / 60} uur`; }
+
+function showLogin() { $("app").hidden = true; $("login").hidden = false; $("token").focus(); }
+async function doLogin() {
+  try { await api("/api/login", { method: "POST", body: JSON.stringify({ token: $("token").value.trim() }) });
+    $("login").hidden = true; $("app").hidden = false; load(); }
+  catch (e) { toast(e.message); }
+}
+$("token").addEventListener("keydown", e => e.key === "Enter" && doLogin());
+
+async function load() {
+  const [status, albums] = await Promise.all([api("/api/status"), api("/api/albums")]);
+  S.status = status; S.albums = albums;
+  if (S.album && S.album !== "" && !albums.find(a => a.id === S.album)) S.album = null;
+  S.photos = await api("/api/photos" + (S.album === null ? "" : `?album=${encodeURIComponent(S.album)}`));
+  $("login").hidden = true; $("app").hidden = false;
+  render();
+}
+
+function render() {
+  const st = S.status;
+  const curPhoto = S.photos.find(p => p.id === st.current_id);
+  $("nowImg").src = st.current_id ? `/api/photos/${st.current_id}/thumb?v=${ver(curPhoto)}` : "";
+  $("nowImg").style.visibility = st.current_id ? "visible" : "hidden";
+  const battery = st.frame_battery != null ? ` · Batterij ${st.frame_battery}%` : "";
+  $("nowText").textContent = st.current_id ? `Sinds ${fmtTime(st.last_change)}${battery}` : "Nog niets verstuurd";
+  const active = st.active_album ? S.albums.find(a => a.id === st.active_album)?.name || "?" : "Alle foto's";
+  const overdue = st.next_change * 1000 <= Date.now();
+  $("nextText").textContent = !st.frame_configured ? "Lijst niet ingesteld (zie .env)"
+    : !st.enabled ? "Rouleren staat uit"
+    : overdue && st.paused_reason ? `Wacht: ${st.paused_reason.toLowerCase()} · ${active}`
+    : `Volgende ${fmtTime(st.next_change)} · ${active}`;
+  $("errText").hidden = !st.last_error; $("errText").textContent = st.last_error ? "Laatste fout: " + st.last_error : "";
+
+  const chips = [`<button class="chip ${S.album === null ? "active" : ""}" onclick="selAlbum(null)">Alles${!st.active_album ? '<span class="dot"></span>' : ""}</button>`];
+  for (const a of S.albums)
+    chips.push(`<button class="chip ${S.album === a.id ? "active" : ""}" onclick="selAlbum('${a.id}')">${esc(a.name)} <span class="muted">${a.count}</span>${st.active_album === a.id ? '<span class="dot"></span>' : ""}</button>`);
+  chips.push(`<button class="chip ${S.album === "" ? "active" : ""}" onclick="selAlbum('')">Zonder album</button>`);
+  chips.push(`<button class="chip" onclick="newAlbum()">+ Album</button>`);
+  $("chips").innerHTML = chips.join("");
+
+  const cur = S.albums.find(a => a.id === S.album);
+  $("albumInfo").textContent = `${S.photos.length} foto${S.photos.length === 1 ? "" : "'s"}`;
+  $("albumTools").innerHTML = (S.photos.length ? `<button onclick="toggleSelect()">${S.selecting ? "Klaar" : "Selecteren"}</button> ` : "")
+    + (cur && !S.selecting ? `<button onclick="albumMenu('${cur.id}')">Album…</button>` : "")
+    + (S.selecting ? ` <button onclick="selectAll()">Alles</button>` : "");
+  $("albumInfo").textContent = S.selecting ? `${S.sel.size} gekozen` : $("albumInfo").textContent;
+
+  $("grid").classList.toggle("selecting", S.selecting);
+  $("grid").innerHTML = S.photos.map(p => `
+    <button class="tile ${S.sel.has(p.id) ? "sel" : ""}" onclick="tileTap('${p.id}')" aria-label="${esc(p.name || "Foto")}${S.sel.has(p.id) ? ", gekozen" : ""}">
+      <img loading="lazy" src="/api/photos/${p.id}/thumb?v=${ver(p)}" alt="">
+      ${p.id === st.current_id ? '<span class="badge">NU</span>' : ""}
+      ${isEdited(p) ? '<span class="edited">bewerkt</span>' : ""}
+      <span class="check"></span>
+    </button>`).join("");
+  $("empty").hidden = S.photos.length > 0;
+  $("fabMain").hidden = S.selecting; $("fabSel").hidden = !S.selecting;
+  $("selMove").disabled = $("selDel").disabled = S.sel.size === 0;
+  $("selMove").textContent = `Verplaatsen (${S.sel.size})`; $("selDel").textContent = `Verwijderen (${S.sel.size})`;
+}
+
+async function selAlbum(id) { S.album = id; S.sel.clear(); await load(); window.scrollTo(0, 0); }
+
+function openSheet(html) { $("sheet").innerHTML = html; $("sheetBg").style.display = "block";
+  requestAnimationFrame(() => $("sheet").classList.add("open")); }
+function closeSheet() { $("sheet").classList.remove("open"); $("sheetBg").style.display = "none"; }
+
+function photoMenu(id) {
+  const opts = [`<option value="">Zonder album</option>`].concat(S.albums.map(a => {
+    const p = S.photos.find(x => x.id === id);
+    return `<option value="${a.id}" ${p?.album_id === a.id ? "selected" : ""}>${esc(a.name)}</option>`; }));
+  openSheet(`
+    <img class="preview" src="/api/photos/${id}/frame?v=${ver(S.photos.find(x => x.id === id))}" alt="">
+    <div class="actions">
+      <button class="primary" onclick="showNow('${id}')">Nu op de lijst zetten</button>
+      <div class="btnrow">
+        <button onclick="quickRotate('${id}', -90)" aria-label="Linksom draaien">↺ Draai links</button>
+        <button onclick="quickRotate('${id}', 90)" aria-label="Rechtsom draaien">Draai rechts ↻</button>
+      </div>
+      <button onclick="openEditor('${id}')">Bewerken: uitsnede, licht, zwart-wit…</button>
+      <div class="row"><span>Album</span><select onchange="movePhoto('${id}', this.value)">${opts.join("")}</select></div>
+      <button class="danger" onclick="delPhoto('${id}')">Verwijderen</button>
+      <button onclick="closeSheet()">Annuleren</button>
+    </div>`);
+}
+
+async function quickRotate(id, deg) {
+  const p = S.photos.find(x => x.id === id);
+  const edits = { ...DEFAULT_EDITS, ...(p?.edits || {}) };
+  edits.rotate = (edits.rotate + deg + 360) % 360;
+  try {
+    await api(`/api/photos/${id}/edits`, { method: "PUT", body: JSON.stringify(edits) });
+    await load(); photoMenu(id); toast("Gedraaid");
+  } catch (e) { toast("Draaien mislukt: " + e.message, 5000); }
+}
+async function showNow(id) {
+  closeSheet(); toast("Versturen naar de lijst… (circa 30 sec)", 30000);
+  try { await api(`/api/photos/${id}/show`, { method: "POST" }); toast("Staat op de lijst"); }
+  catch (e) { toast("Mislukt: " + e.message, 5000); }
+  load();
+}
+async function nextNow() {
+  toast("Volgende foto versturen… (circa 30 sec)", 30000);
+  try { await api("/api/next", { method: "POST" }); toast("Staat op de lijst"); }
+  catch (e) { toast("Mislukt: " + e.message, 5000); }
+  load();
+}
+async function movePhoto(id, album) {
+  await api(`/api/photos/${id}/album`, { method: "PUT", body: JSON.stringify({ album_id: album }) });
+  closeSheet(); toast("Verplaatst"); load();
+}
+async function delPhoto(id) {
+  if (!confirm("Deze foto verwijderen?")) return;
+  await api(`/api/photos/${id}`, { method: "DELETE" }); closeSheet(); load();
+}
+
+async function newAlbum() {
+  const name = prompt("Naam van het nieuwe album"); if (!name?.trim()) return;
+  const a = await api("/api/albums", { method: "POST", body: JSON.stringify({ name }) });
+  S.album = a.id; load();
+}
+function albumMenu(id) {
+  const a = S.albums.find(x => x.id === id);
+  const isActive = S.status.active_album === id;
+  openSheet(`
+    <h2>${esc(a.name)}</h2>
+    <div class="actions">
+      <button class="primary" onclick="setActive('${isActive ? "" : id}')">${isActive ? "Weer alle foto's rouleren" : "Dit album laten rouleren"}</button>
+      <button onclick="renameAlbum('${id}')">Naam wijzigen</button>
+      <button class="danger" onclick="delAlbum('${id}', false)">Album verwijderen (foto's houden)</button>
+      <button class="danger" onclick="delAlbum('${id}', true)">Album + foto's verwijderen</button>
+      <button onclick="closeSheet()">Annuleren</button>
+    </div>`);
+}
+async function setActive(id) {
+  await api("/api/settings", { method: "PUT", body: JSON.stringify({ active_album: id }) });
+  closeSheet(); toast(id ? "Dit album rouleert nu" : "Alle foto's rouleren nu"); load();
+}
+async function renameAlbum(id) {
+  const name = prompt("Nieuwe naam", S.albums.find(a => a.id === id)?.name); if (!name?.trim()) return;
+  await api(`/api/albums/${id}`, { method: "PUT", body: JSON.stringify({ name }) }); closeSheet(); load();
+}
+async function delAlbum(id, withPhotos) {
+  if (!confirm(withPhotos ? "Album en alle foto's erin verwijderen?" : "Album verwijderen? De foto's blijven bewaard.")) return;
+  await api(`/api/albums/${id}?with_photos=${withPhotos}`, { method: "DELETE" });
+  closeSheet(); S.album = null; load();
+}
+
+function openSettings() {
+  const st = S.status;
+  const ints = [60, 180, 360, 720, 1440, 2880, 10080];
+  const albumOpts = [`<option value="">Alle foto's</option>`].concat(
+    S.albums.map(a => `<option value="${a.id}" ${st.active_album === a.id ? "selected" : ""}>${esc(a.name)}</option>`));
+  openSheet(`
+    <h2>Instellingen</h2>
+    <div class="row"><span>Automatisch rouleren</span>
+      <label class="switch"><input type="checkbox" ${st.enabled ? "checked" : ""} onchange="saveSet({enabled:this.checked})"><span></span></label></div>
+    <div class="row"><span>Wisselen elke</span>
+      <select onchange="saveSet({interval_min:+this.value})">${ints.map(m =>
+        `<option value="${m}" ${st.interval_min === m ? "selected" : ""}>${fmtInterval(m)}</option>`).join("")}</select></div>
+    <div class="hint">Elke wissel kost batterij. Eén keer per dag houdt de batterij maanden vol.</div>
+    <div class="row"><span>Volgorde</span>
+      <select onchange="saveSet({mode:this.value})">
+        <option value="sequential" ${st.mode === "sequential" ? "selected" : ""}>Op volgorde</option>
+        <option value="random" ${st.mode === "random" ? "selected" : ""}>Willekeurig</option></select></div>
+    <div class="row"><span>Album</span><select onchange="saveSet({active_album:this.value})">${albumOpts.join("")}</select></div>
+    <h3 class="sub">Wanneer niet wisselen</h3>
+    <div class="row"><span>Stille uren</span>
+      <label class="switch"><input type="checkbox" aria-label="Stille uren" ${st.quiet_enabled ? "checked" : ""} onchange="saveSet({quiet_enabled:this.checked}).then(openSettings)"><span></span></label></div>
+    <div class="row" ${st.quiet_enabled ? "" : "hidden"}>
+      <label for="qStart">Van</label><input id="qStart" type="time" value="${st.quiet_start}" onchange="saveTime('quiet_start', this)">
+      <label for="qEnd">tot</label><input id="qEnd" type="time" value="${st.quiet_end}" onchange="saveTime('quiet_end', this)"></div>
+    <div class="row"><span>Alleen als er iemand thuis is</span>
+      <label class="switch"><input type="checkbox" aria-label="Alleen als er iemand thuis is" ${st.presence_enabled ? "checked" : ""} ${st.presence_configured ? "" : "disabled"} onchange="saveSet({presence_enabled:this.checked}).then(openSettings)"><span></span></label></div>
+    <div id="people" ${st.presence_enabled && st.presence_configured ? "" : "hidden"}><div class="hint">Personen laden…</div></div>
+    ${st.presence_configured ? "" : '<div class="hint">Home Assistant is niet ingesteld (HA_URL en HA_TOKEN in .env).</div>'}
+    <div class="hint">Wordt een wissel overgeslagen, dan gebeurt hij zodra het weer mag. "Nu tonen" en "Volgende" werken altijd.</div>
+    <div class="row"><span class="muted">Lijst</span><span class="muted">${st.orientation === "landscape" ? "Liggend 1600×1200" : "Staand 1200×1600"} · ${st.count} foto's</span></div>
+    <div class="actions" style="margin-top:12px">
+      <button onclick="logout()">Uitloggen</button>
+      <button onclick="closeSheet()">Klaar</button>
+    </div>`);
+  if (st.presence_enabled && st.presence_configured) loadPeople();
+}
+async function saveTime(key, el) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value)) { toast("Kies een tijd"); return; }
+  await saveSet({ [key]: el.value }); toast("Opgeslagen");
+}
+const HOME_LABELS = { home: "thuis", not_home: "weg", unknown: "onbekend", unavailable: "onbekend" };
+async function loadPeople() {
+  try {
+    const r = await api("/api/presence");
+    if (r.error) { $("people").innerHTML = `<div class="error">${esc(r.error)}</div>`; return; }
+    $("people").innerHTML = `<div class="hint">Wie telt mee als "thuis"?</div>` + r.people.map(p => `
+      <div class="row"><label for="pp_${esc(p.entity_id)}">${esc(p.name)} <span class="muted">· ${esc(HOME_LABELS[p.state] || p.state)}</span></label>
+        <input type="checkbox" class="check-lg" id="pp_${esc(p.entity_id)}" value="${esc(p.entity_id)}" ${p.counts ? "checked" : ""} onchange="savePeople()"></div>`).join("");
+  } catch (e) { $("people").innerHTML = `<div class="error">${esc(e.message)}</div>`; }
+}
+async function savePeople() {
+  const ids = [...document.querySelectorAll("#people input[type=checkbox]:checked")].map(i => i.value);
+  await saveSet({ presence_people: ids }); toast("Opgeslagen");
+}
+async function saveSet(body) {
+  try { S.status = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) }); render(); }
+  catch (e) { toast(e.message); }
+}
+async function logout() { await api("/api/logout", { method: "POST" }); closeSheet(); showLogin(); }
+
+async function upload(files) {
+  if (!files?.length) return;
+  const list = [...files]; let done = 0, failed = 0;
+  const album = S.album && S.album !== "" ? S.album : "";
+  $("upProgress").hidden = false;
+  for (const f of list) {
+    $("upText").textContent = `Uploaden ${done + 1} van ${list.length}…`;
+    const fd = new FormData(); fd.append("files", f, f.name);
+    try { const r = await api(`/api/photos?album=${encodeURIComponent(album)}`, { method: "POST", body: fd });
+      failed += r.failed.length; }
+    catch { failed++; }
+    done++; $("upBar").style.width = `${(done / list.length) * 100}%`;
+  }
+  $("upProgress").hidden = true; $("upBar").style.width = "0"; $("file").value = "";
+  toast(failed ? `${done - failed} toegevoegd, ${failed} mislukt` : `${done} foto${done === 1 ? "" : "'s"} toegevoegd`);
+  load();
+}
+
+// ---------- selecteren ----------
+function tileTap(id) {
+  if (!S.selecting) return photoMenu(id);
+  S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); render();
+}
+function toggleSelect() { S.selecting = !S.selecting; S.sel.clear(); render(); }
+function selectAll() { S.photos.forEach(p => S.sel.add(p.id)); render(); }
+async function bulkMove() {
+  const opts = [`<option value="">Zonder album</option>`].concat(S.albums.map(a => `<option value="${a.id}">${esc(a.name)}</option>`));
+  openSheet(`<h2>${S.sel.size} foto's verplaatsen</h2>
+    <div class="actions">
+      <div class="row"><label for="bulkAlbum">Naar album</label><select id="bulkAlbum">${opts.join("")}</select></div>
+      <button class="primary" onclick="doBulkMove()">Verplaatsen</button>
+      <button onclick="closeSheet()">Annuleren</button>
+    </div>`);
+}
+async function doBulkMove() {
+  const n = S.sel.size;
+  await api("/api/photos/bulk", { method: "POST", body: JSON.stringify({ ids: [...S.sel], action: "move", album_id: $("bulkAlbum").value }) });
+  closeSheet(); S.selecting = false; S.sel.clear(); toast(`${n} verplaatst`); load();
+}
+async function bulkDelete() {
+  const n = S.sel.size;
+  if (!confirm(`${n} foto${n === 1 ? "" : "'s"} verwijderen? Dit kun je niet ongedaan maken.`)) return;
+  await api("/api/photos/bulk", { method: "POST", body: JSON.stringify({ ids: [...S.sel], action: "delete" }) });
+  S.selecting = false; S.sel.clear(); toast(`${n} verwijderd`); load();
+}
+
+// ---------- bewerken ----------
+const E = { id: null, edits: null, url: null, timer: null, ctrl: null };
+function openEditor(id) {
+  closeSheet();
+  const p = S.photos.find(x => x.id === id);
+  E.id = id; E.edits = { ...DEFAULT_EDITS, ...(p?.edits || {}) };
+  if (E.edits.fit === null) E.edits.fit = S.status.fit_mode || "fill";
+  E.showResult = false; E.imgW = 0; E.imgH = 0;
+  $("editor").hidden = false; document.body.style.overflow = "hidden";
+  syncControls(); refreshPreview(0);
+}
+function closeEditor() {
+  $("editor").hidden = true; document.body.style.overflow = "";
+  if (E.url) URL.revokeObjectURL(E.url); E.url = null; $("edImg").removeAttribute("src");
+}
+function syncControls() {
+  const e = E.edits;
+  for (const [el, key] of [["edBright", "brightness"], ["edContrast", "contrast"], ["edSat", "saturation"]]) {
+    $(el).value = e[key]; $(el + "V").textContent = e[key] > 0 ? `+${e[key]}` : e[key];
+  }
+  $("edSat").disabled = e.bw; $("edBw").checked = e.bw;
+  $("edAngle").value = e.angle; $("edAngleV").textContent = `${e.angle > 0 ? "+" : ""}${(+e.angle).toFixed(1).replace(".0", "")}°`;
+  $("edFill").setAttribute("aria-pressed", e.fit === "fill"); $("edFit").setAttribute("aria-pressed", e.fit === "fit");
+  $("edCrop").hidden = e.fit !== "fill"; $("edZoom").value = e.zoom; $("edZoomV").textContent = `${(+e.zoom).toFixed(1)}×`;
+  $("edResult").hidden = e.fit !== "fill"; $("edResult").setAttribute("aria-pressed", !!E.showResult);
+}
+// Fill mode shows the whole photo with a frame you drag; "Resultaat" or fit mode shows the final picture.
+const cropView = () => E.edits.fit === "fill" && !E.showResult;
+function setStageRatio(w, h) {
+  $("edStage").style.setProperty("--ar", `${w} / ${h}`); $("edStage").style.setProperty("--arn", w / h);
+}
+function cropRect() {  // same rule as the server's crop_box, as fractions of the whole photo
+  const e = E.edits, ratio = S.status.frame_ratio || 4 / 3, W = E.imgW, H = E.imgH;
+  let cw = W / H > ratio ? H * ratio : W, ch = W / H > ratio ? H : W / ratio;
+  cw /= e.zoom; ch /= e.zoom;
+  return { x: (W - cw) * e.focus_x / W, y: (H - ch) * e.focus_y / H, w: cw / W, h: ch / H };
+}
+function drawCrop() {
+  const show = cropView() && E.imgW > 0;
+  $("edBox").hidden = !show; $("edHint").hidden = !show;
+  $("edStage").classList.toggle("cropping", show);
+  if (!show) return;
+  const r = cropRect(), b = $("edBox").style;
+  b.left = `${r.x * 100}%`; b.top = `${r.y * 100}%`; b.width = `${r.w * 100}%`; b.height = `${r.h * 100}%`;
+}
+function setCrop(changes) { Object.assign(E.edits, changes); syncControls(); drawCrop(); }
+function toggleResult() { E.showResult = !E.showResult; syncControls(); refreshPreview(0); }
+(() => {  // drag the crop frame
+  let start = null;
+  const stage = $("edStage");
+  stage.addEventListener("pointerdown", ev => {
+    if (!cropView() || ev.target.closest("button")) return;
+    ev.preventDefault(); stage.setPointerCapture(ev.pointerId);
+    start = { x: ev.clientX, y: ev.clientY, fx: E.edits.focus_x, fy: E.edits.focus_y };
+  });
+  stage.addEventListener("pointermove", ev => {
+    if (!start) return;
+    const rect = stage.getBoundingClientRect(), c = cropRect();
+    const slackX = rect.width * (1 - c.w), slackY = rect.height * (1 - c.h);
+    const clamp = v => Math.min(1, Math.max(0, v));
+    setCrop({
+      focus_x: slackX > 1 ? clamp(start.fx + (ev.clientX - start.x) / slackX) : E.edits.focus_x,
+      focus_y: slackY > 1 ? clamp(start.fy + (ev.clientY - start.y) / slackY) : E.edits.focus_y,
+    });
+  });
+  for (const ev of ["pointerup", "pointercancel"]) stage.addEventListener(ev, () => { start = null; });
+})();
+function setEdit(key, value) { E.edits[key] = value; if (key === "fit") E.showResult = false; syncControls(); refreshPreview(key === "fit" ? 0 : 250); }
+function rotate(deg) { E.edits.rotate = (E.edits.rotate + deg + 360) % 360; syncControls(); refreshPreview(0); }
+function resetEdits() { E.edits = { ...DEFAULT_EDITS, fit: S.status.fit_mode || "fill" }; E.showResult = false; syncControls(); refreshPreview(0); }
+function refreshPreview(delay = 250) {
+  clearTimeout(E.timer);
+  E.timer = setTimeout(async () => {
+    E.ctrl?.abort(); E.ctrl = new AbortController();
+    $("edStage").classList.add("busy");
+    try {
+      const whole = cropView();
+      const r = await fetch(`/api/photos/${E.id}/preview${whole ? "?whole=true" : ""}`, { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify(E.edits), signal: E.ctrl.signal });
+      if (!r.ok) throw new Error(`Fout ${r.status}`);
+      const url = URL.createObjectURL(await r.blob());
+      await new Promise((ok, fail) => { const img = new Image(); img.onload = () => {
+        if (whole) { E.imgW = img.naturalWidth; E.imgH = img.naturalHeight; setStageRatio(E.imgW, E.imgH); }
+        else setStageRatio(S.status.frame_ratio || 4 / 3, 1);
+        ok(); }; img.onerror = fail; img.src = url; });
+      if (E.url) URL.revokeObjectURL(E.url);
+      E.url = url; $("edImg").src = url; drawCrop();
+    } catch (e) { if (e.name !== "AbortError") toast("Voorbeeld mislukt: " + e.message); }
+    finally { $("edStage").classList.remove("busy"); }
+  }, delay);
+}
+async function saveEdits(andShow) {
+  $("edSave").disabled = $("edSaveShow").disabled = true;
+  try {
+    await api(`/api/photos/${E.id}/edits`, { method: "PUT", body: JSON.stringify(E.edits) });
+    const id = E.id; closeEditor(); toast("Opgeslagen");
+    if (andShow) await showNow(id); else load();
+  } catch (e) { toast("Opslaan mislukt: " + e.message, 5000); }
+  finally { $("edSave").disabled = $("edSaveShow").disabled = false; }
+}
+document.addEventListener("keydown", e => { if (e.key === "Escape") { if (!$("editor").hidden) closeEditor(); else closeSheet(); } });
+
+// ---------- slepen om te uploaden (computer) ----------
+// Only files dragged in from outside: an image dragged inside the page must never become an upload.
+let innerDrag = false;
+document.addEventListener("dragstart", () => { innerDrag = true; });
+document.addEventListener("dragend", () => { innerDrag = false; });
+for (const ev of ["dragenter", "dragover"]) document.addEventListener(ev, e => {
+  if ($("app").hidden || innerDrag || !$("editor").hidden || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault(); document.body.classList.add("drop"); });
+for (const ev of ["dragleave", "drop"]) document.addEventListener(ev, e => {
+  if (ev === "dragleave" && e.relatedTarget) return;
+  document.body.classList.remove("drop");
+  if (ev === "drop") { e.preventDefault(); if (!innerDrag && $("editor").hidden && e.dataTransfer?.files.length) upload(e.dataTransfer.files); }
+  innerDrag = false; });
+
+load().catch(() => {});
+setInterval(() => { if (!$("app").hidden && !document.hidden) load().catch(() => {}); }, 60000);
+</script>
+</body>
+</html>
