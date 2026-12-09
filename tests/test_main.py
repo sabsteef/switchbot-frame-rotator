@@ -222,7 +222,8 @@ def test_wrong_codes_block_the_ip(client):
     assert r.status_code == 429 and "15 minuten" in r.json()["detail"]
 
 
-def test_block_is_per_ip(client):
+def test_block_is_per_ip(client, monkeypatch):
+    monkeypatch.setattr(main, "TRUSTED_PROXIES", frozenset({"testclient"}))  # request comes via the tunnel
     for _ in range(main.FAIL_LIMIT):
         client.get("/api/status", headers={"Authorization": "Bearer fout", "CF-Connecting-IP": "203.0.113.9"})
     assert client.get("/api/status", headers={**AUTH, "CF-Connecting-IP": "203.0.113.9"}).status_code == 429

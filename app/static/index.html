@@ -456,8 +456,8 @@ function openSettings() {
     <div class="row"><span>Stille uren</span>
       <label class="switch"><input type="checkbox" aria-label="Stille uren" ${st.quiet_enabled ? "checked" : ""} onchange="saveSet({quiet_enabled:this.checked}).then(openSettings)"><span></span></label></div>
     <div class="row" ${st.quiet_enabled ? "" : "hidden"}>
-      <label for="qStart">Van</label><input id="qStart" type="time" value="${st.quiet_start}" onchange="saveTime('quiet_start', this)">
-      <label for="qEnd">tot</label><input id="qEnd" type="time" value="${st.quiet_end}" onchange="saveTime('quiet_end', this)"></div>
+      <label for="qStart">Van</label><input id="qStart" type="time" value="${esc(st.quiet_start)}" onchange="saveTime('quiet_start', this)">
+      <label for="qEnd">tot</label><input id="qEnd" type="time" value="${esc(st.quiet_end)}" onchange="saveTime('quiet_end', this)"></div>
     <div class="row"><span>Alleen als er iemand thuis is</span>
       <label class="switch"><input type="checkbox" aria-label="Alleen als er iemand thuis is" ${st.presence_enabled ? "checked" : ""} ${st.presence_configured ? "" : "disabled"} onchange="saveSet({presence_enabled:this.checked}).then(openSettings)"><span></span></label></div>
     <div id="people" ${st.presence_enabled && st.presence_configured ? "" : "hidden"}><div class="hint">Personen laden…</div></div>

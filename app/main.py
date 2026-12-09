@@ -3,6 +3,7 @@ SwitchBot AI Art Frame. Bluetooth via een ESPHome-proxy, beelden via de SwitchBo
 
 import asyncio
 import hmac
+import ipaddress
 import json
 import logging
 import os
@@ -20,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import ClientSession
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 from pydantic import BaseModel, Field
@@ -56,8 +57,11 @@ HA_URL = os.getenv("HA_URL", "").strip()
 HA_TOKEN = os.getenv("HA_TOKEN", "").strip()
 FRAME_W, FRAME_H = (1600, 1200) if ORIENTATION == "landscape" else (1200, 1600)
 
+PLACEHOLDER_TOKENS = frozenset({"vervang-mij-door-een-lange-code"})  # uit oude .env.example-versies
 if not API_TOKEN or len(API_TOKEN) < 16:
     raise SystemExit("API_TOKEN ontbreekt of is korter dan 16 tekens")
+if API_TOKEN in PLACEHOLDER_TOKENS:
+    raise SystemExit("API_TOKEN is nog de voorbeeldcode: maak een eigen code (openssl rand -hex 24)")
 
 
 # ---------- database ----------
@@ -280,25 +284,86 @@ async def lifespan(_: FastAPI):
     await http.close()
 
 
-app = FastAPI(title="Frame Rotator", lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(title="Frame Rotator", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+# ---------- poortwachter: code controleren en grootte begrenzen vóór het inlezen ----------
+MAX_JSON_BYTES = 64 * 1024
+MAX_UPLOAD_BYTES = 60 * 1024 * 1024  # per upload-verzoek (de app stuurt één foto per verzoek)
+OPEN_API_PATHS = frozenset({"/api/login", "/api/logout"})
+
+
+class GuardMiddleware:
+    """FastAPI reads the whole body before route dependencies run, so check the code
+    from the headers first and cap the body, for every /api request."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+            return await self.inner(scope, receive, send)
+        request = Request(scope)
+        if scope["path"] not in OPEN_API_PATHS:
+            try:
+                auth(request)
+            except HTTPException as e:
+                return await JSONResponse({"detail": e.detail}, e.status_code)(scope, receive, send)
+        limit = MAX_UPLOAD_BYTES if (scope["method"], scope["path"]) == ("POST", "/api/photos") else MAX_JSON_BYTES
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > limit):
+            return await JSONResponse({"detail": "Te groot"}, 413)(scope, receive, send)
+        seen = 0
+
+        async def limited_receive():
+            nonlocal seen
+            message = await receive()
+            seen += len(message.get("body", b""))
+            if seen > limit:
+                raise HTTPException(413, "Te groot")
+            return message
+
+        await self.inner(scope, limited_receive, send)
 
 
 # ---------- slot tegen raden ----------
 FAIL_LIMIT = 10  # foute codes per IP-adres...
 FAIL_WINDOW_S = 900  # ...binnen 15 minuten, daarna 15 minuten geblokkeerd
+MAX_TRACKED_IPS = 10_000  # bovengrens: oudste adres gaat eruit
+# Adressen van de Cloudflare-tunnel (cloudflared). Alleen van hen geloven we CF-Connecting-IP.
+TRUSTED_PROXIES = frozenset(p.strip() for p in os.getenv("TRUSTED_PROXIES", "").split(",") if p.strip())
 _failures: dict[str, list[float]] = {}
 
 
 def client_ip(request: Request) -> str:
-    # Via de Cloudflare-tunnel staat het echte adres in CF-Connecting-IP.
-    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+    """The address wrong codes are counted against; a client cannot choose it.
+
+    Only a request that really comes from the tunnel may name the client address
+    (CF-Connecting-IP); everyone else is counted by their own connection address.
+    """
+    peer = request.client.host if request.client else "?"
+    if peer not in TRUSTED_PROXIES:
+        return peer
+    try:
+        return str(ipaddress.ip_address(request.headers.get("cf-connecting-ip", "").strip()))
+    except ValueError:
+        return peer
 
 
 def _recent_failures(ip: str) -> list[float]:
     cutoff = time.time() - FAIL_WINDOW_S
     recent = [t for t in _failures.get(ip, []) if t > cutoff]
-    _failures[ip] = recent
+    if recent:
+        _failures[ip] = recent
+    else:
+        _failures.pop(ip, None)
     return recent
+
+
+def _record_failure(ip: str) -> int:
+    if ip not in _failures and len(_failures) >= MAX_TRACKED_IPS:
+        _failures.pop(next(iter(_failures)))
+    _failures[ip] = [*_recent_failures(ip), time.time()]
+    return len(_failures[ip])
 
 
 def check_code(request: Request, token: str, message: str) -> None:
@@ -309,8 +374,7 @@ def check_code(request: Request, token: str, message: str) -> None:
     if hmac.compare_digest(token.encode(), API_TOKEN.encode()):
         return
     if token:  # no cookie yet (first visit) is not a guess
-        _failures[ip] = [*_failures[ip], time.time()]
-        log.warning("Verkeerde code vanaf %s (%d/%d)", ip, len(_failures[ip]), FAIL_LIMIT)
+        log.warning("Verkeerde code vanaf %s (%d/%d)", ip, _record_failure(ip), FAIL_LIMIT)
     raise HTTPException(401, message)
 
 
@@ -323,7 +387,7 @@ def auth(request: Request) -> None:
 
 
 class Login(BaseModel):
-    token: str
+    token: str = Field(max_length=256)
 
 
 class SettingsIn(BaseModel):
@@ -626,4 +690,5 @@ def health():
     return {"ok": True}
 
 
+app.add_middleware(GuardMiddleware)
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")

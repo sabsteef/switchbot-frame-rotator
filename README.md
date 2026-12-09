@@ -25,7 +25,7 @@ albums, editing      FastAPI + SQLite                    near the frame         
 - Optional: only change when someone is home (reads `person.*` from Home Assistant, read-only)
 - Keeps the frame at a fixed number of photos (`FRAME_KEEP`, default 8) so it never runs full
 - Shows battery level; installable on iPhone/Android as a home-screen app (PWA)
-- Login with an access code, lockout after 10 wrong attempts
+- Login with an access code, lockout after 10 wrong attempts (keyed on the real client address), request size limits checked before the body is read
 - User interface in Dutch
 
 ## What you need
@@ -54,6 +54,11 @@ albums, editing      FastAPI + SQLite                    near the frame         
    Use the ESP's **IP address** for `ESP_HOST`: `name.local` usually does not resolve inside Docker.
 
 3. Open `http://<server>:8080`, log in with your `API_TOKEN` and add photos.
+
+Behind a Cloudflare Tunnel or reverse proxy, set `TRUSTED_PROXIES` to the address the tunnel connector
+(cloudflared) or proxy connects from. Find it in the access log (`docker compose logs`) after one request through
+the tunnel. Only those requests may pass the visitor address in `CF-Connecting-IP`; all other requests are counted
+by their own address for the lockout (10 wrong codes = 15 minutes blocked).
 
 On first use the container fetches the frame's Bluetooth key with your SwitchBot login and stores it,
 together with the SwitchBot session, in `./data` (readable by the container user only).

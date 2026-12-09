@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import time
 
-HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
 def parse_hhmm(value: str) -> time:
