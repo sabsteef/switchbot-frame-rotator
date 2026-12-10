@@ -98,6 +98,17 @@
   .tile.sel img { opacity: .7; }
   .tile .edited { position: absolute; right: 6px; bottom: 6px; background: #000a; color: #fff;
     font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+  .tile .num { position: absolute; left: 6px; top: 6px; min-width: 24px; height: 24px; border-radius: 12px;
+    background: #000b; color: #fff; font-size: 13px; font-weight: 700; display: none; place-items: center; padding: 0 6px; }
+  .ordering .tile .num { display: grid; }
+  .ordering .tile { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .ordering .tile img { pointer-events: none; -webkit-user-drag: none; }
+  .tile.pick { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .tile.pick .num { background: var(--accent); }
+  .tile.lifted { opacity: .5; }
+  .orderlist { list-style: none; margin: 0 0 12px; padding: 0; }
+  .orderlist li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--card2); }
+  .orderlist li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .drop { outline: 3px dashed var(--accent); outline-offset: -10px; }
   /* editor */
   .editor { position: fixed; inset: 0; height: 100vh; height: 100dvh; background: var(--bg); z-index: 15;
@@ -263,7 +274,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const S = { albums: [], photos: [], status: null, album: null, selecting: false, sel: new Set() }; // album null = alles
+const S = { albums: [], photos: [], status: null, album: null, selecting: false, sel: new Set(), ordering: false, pick: null }; // album null = alles
 const DEFAULT_EDITS = { rotate: 0, brightness: 0, contrast: 0, saturation: 0, bw: false, fit: null, focus_x: 0.5, focus_y: 0.5, zoom: 1, angle: 0 };
 // Changes when a photo is edited, so the browser fetches the new thumbnail.
 function ver(p) { const s = JSON.stringify(p?.edits || {}); let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }
@@ -328,26 +339,35 @@ function render() {
 
   const cur = S.albums.find(a => a.id === S.album);
   $("albumInfo").textContent = `${S.photos.length} foto${S.photos.length === 1 ? "" : "'s"}`;
-  $("albumTools").innerHTML = (S.photos.length ? `<button onclick="toggleSelect()">${S.selecting ? "Klaar" : "Selecteren"}</button> ` : "")
+  const canOrder = S.album !== null && S.photos.length > 1;
+  $("albumTools").innerHTML = S.ordering ? `<button class="primary" onclick="toggleOrdering()">Klaar</button>`
+    : (S.photos.length ? `<button onclick="toggleSelect()">${S.selecting ? "Klaar" : "Selecteren"}</button> ` : "")
+    + (canOrder && !S.selecting ? `<button onclick="toggleOrdering()">Volgorde</button> ` : "")
+    + (S.album === null && S.albums.length > 1 && !S.selecting ? `<button onclick="albumOrder()">Volgorde albums</button>` : "")
     + (cur && !S.selecting ? `<button onclick="albumMenu('${cur.id}')">Album…</button>` : "")
     + (S.selecting ? ` <button onclick="selectAll()">Alles</button>` : "");
-  $("albumInfo").textContent = S.selecting ? `${S.sel.size} gekozen` : $("albumInfo").textContent;
+  $("albumInfo").textContent = S.selecting ? `${S.sel.size} gekozen`
+    : S.ordering ? (S.pick ? "Tik nu de nieuwe plek" : "Tik een foto, of houd vast en sleep")
+    : $("albumInfo").textContent;
 
   $("grid").classList.toggle("selecting", S.selecting);
-  $("grid").innerHTML = S.photos.map(p => `
-    <button class="tile ${S.sel.has(p.id) ? "sel" : ""}" onclick="tileTap('${p.id}')" aria-label="${esc(p.name || "Foto")}${S.sel.has(p.id) ? ", gekozen" : ""}">
+  $("grid").classList.toggle("ordering", S.ordering);
+  $("grid").innerHTML = S.photos.map((p, i) => `
+    <button class="tile ${S.sel.has(p.id) ? "sel" : ""} ${S.pick === p.id ? "pick" : ""}" data-id="${p.id}" onclick="tileTap('${p.id}')"
+      aria-label="${S.ordering ? `Plek ${i + 1}: ` : ""}${esc(p.name || "Foto")}${S.sel.has(p.id) ? ", gekozen" : ""}${S.pick === p.id ? ", opgepakt" : ""}">
       <img loading="lazy" src="/api/photos/${p.id}/thumb?v=${ver(p)}" alt="">
+      <span class="num">${i + 1}</span>
       ${p.id === st.current_id ? '<span class="badge">NU</span>' : ""}
       ${isEdited(p) ? '<span class="edited">bewerkt</span>' : ""}
       <span class="check"></span>
     </button>`).join("");
   $("empty").hidden = S.photos.length > 0;
-  $("fabMain").hidden = S.selecting; $("fabSel").hidden = !S.selecting;
+  $("fabMain").hidden = S.selecting || S.ordering; $("fabSel").hidden = !S.selecting;
   $("selMove").disabled = $("selDel").disabled = S.sel.size === 0;
   $("selMove").textContent = `Verplaatsen (${S.sel.size})`; $("selDel").textContent = `Verwijderen (${S.sel.size})`;
 }
 
-async function selAlbum(id) { S.album = id; S.sel.clear(); await load(); window.scrollTo(0, 0); }
+async function selAlbum(id) { S.album = id; S.sel.clear(); S.ordering = false; S.pick = null; await load(); window.scrollTo(0, 0); }
 
 function openSheet(html) { $("sheet").innerHTML = html; $("sheetBg").style.display = "block";
   requestAnimationFrame(() => $("sheet").classList.add("open")); }
@@ -451,6 +471,7 @@ function openSettings() {
       <select onchange="saveSet({mode:this.value})">
         <option value="sequential" ${st.mode === "sequential" ? "selected" : ""}>Op volgorde</option>
         <option value="random" ${st.mode === "random" ? "selected" : ""}>Willekeurig</option></select></div>
+    <div class="hint">Op volgorde: zoals je ze zet met de knop Volgorde.</div>
     <div class="row"><span>Album</span><select onchange="saveSet({active_album:this.value})">${albumOpts.join("")}</select></div>
     <h3 class="sub">Wanneer niet wisselen</h3>
     <div class="row"><span>Stille uren</span>
@@ -514,9 +535,79 @@ async function upload(files) {
 
 // ---------- selecteren ----------
 function tileTap(id) {
+  if (S.ordering) return orderTap(id);
   if (!S.selecting) return photoMenu(id);
   S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); render();
 }
+// Order mode: tap a photo, then tap where it should go. Or hold and drag it there.
+function toggleOrdering() { S.ordering = !S.ordering; S.pick = null; S.selecting = false; S.sel.clear(); render(); }
+function orderTap(id) {
+  if (drag.justDropped) return;
+  if (!S.pick || S.pick === id) { S.pick = S.pick === id ? null : id; return render(); }
+  const ids = S.photos.map(p => p.id);
+  const from = ids.indexOf(S.pick), to = ids.indexOf(id);
+  ids.splice(to, 0, ids.splice(from, 1)[0]);
+  S.pick = null;
+  savePhotoOrder(ids);
+}
+async function savePhotoOrder(ids) {
+  const before = S.photos;
+  S.photos = ids.map(id => before.find(p => p.id === id));
+  render();
+  try { await api("/api/photos/order", { method: "PUT", body: JSON.stringify({ ids }) }); }
+  catch (e) { toast(e.message); S.photos = before; render(); }
+}
+const drag = { timer: null, el: null, startX: 0, startY: 0, justDropped: false };
+const HOLD_MS = 300;
+$("grid").addEventListener("pointerdown", e => {
+  const tile = e.target.closest(".tile");
+  if (!S.ordering || !tile) return;
+  drag.startX = e.clientX; drag.startY = e.clientY;
+  clearTimeout(drag.timer);
+  drag.timer = setTimeout(() => { drag.el = tile; tile.classList.add("lifted"); S.pick = null;
+    tile.parentElement.querySelectorAll(".pick").forEach(t => t.classList.remove("pick")); }, HOLD_MS);
+});
+$("grid").addEventListener("pointermove", e => {
+  if (!drag.el) {
+    if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 8) clearTimeout(drag.timer);
+    return;
+  }
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".tile");
+  if (!over || over === drag.el || over.parentElement !== drag.el.parentElement) return;
+  const tiles = [...over.parentElement.children];
+  over.parentElement.insertBefore(drag.el, tiles.indexOf(over) > tiles.indexOf(drag.el) ? over.nextSibling : over);
+});
+// While dragging, the page must not scroll (iOS needs a non-passive touchmove for this).
+$("grid").addEventListener("touchmove", e => { if (drag.el) e.preventDefault(); }, { passive: false });
+function endDrag() {
+  clearTimeout(drag.timer);
+  if (!drag.el) return;
+  drag.el.classList.remove("lifted");
+  drag.el = null;
+  drag.justDropped = true; setTimeout(() => drag.justDropped = false, 50);
+  const ids = [...$("grid").querySelectorAll(".tile")].map(t => t.dataset.id);
+  if (ids.join() !== S.photos.map(p => p.id).join()) savePhotoOrder(ids); else render();
+}
+$("grid").addEventListener("pointerup", endDrag);
+$("grid").addEventListener("pointercancel", endDrag);
+$("grid").addEventListener("contextmenu", e => { if (S.ordering) e.preventDefault(); });
+
+function albumOrder() {
+  openSheet(`<h2>Volgorde albums</h2>
+    <div class="hint">Zo rouleert "Alles": eerst het bovenste album. Foto's zonder album komen als laatste.</div>
+    <ol class="orderlist">${S.albums.map((a, i) => `<li><span>${i + 1}. ${esc(a.name)}</span>
+      <button onclick="moveAlbum(${i}, -1)" ${i === 0 ? "disabled" : ""} aria-label="${esc(a.name)} omhoog">↑</button>
+      <button onclick="moveAlbum(${i}, 1)" ${i === S.albums.length - 1 ? "disabled" : ""} aria-label="${esc(a.name)} omlaag">↓</button></li>`).join("")}</ol>
+    <div class="actions"><button onclick="closeSheet(); load()">Klaar</button></div>`);
+}
+async function moveAlbum(i, step) {
+  const albums = [...S.albums];
+  albums.splice(i + step, 0, albums.splice(i, 1)[0]);
+  try { await api("/api/albums/order", { method: "PUT", body: JSON.stringify({ ids: albums.map(a => a.id) }) });
+    S.albums = albums; albumOrder(); render(); }
+  catch (e) { toast(e.message); }
+}
+
 function toggleSelect() { S.selecting = !S.selecting; S.sel.clear(); render(); }
 function selectAll() { S.photos.forEach(p => S.sel.add(p.id)); render(); }
 async function bulkMove() {

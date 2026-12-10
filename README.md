@@ -21,6 +21,7 @@ albums, editing      FastAPI + SQLite                    near the frame         
 - Photo editing with live preview: rotate, straighten (±15°), crop with a draggable frame and zoom,
   fill or fit, brightness, contrast, colour, black and white. The original is kept.
 - Automatic rotation: interval, sequential or random, one album or all
+- Set the order yourself: drag photos within an album, move albums up or down
 - Quiet hours (for example no changes between 23:00 and 08:00)
 - Optional: only change when someone is home (reads `person.*` from Home Assistant, read-only)
 - Keeps the frame at a fixed number of photos (`FRAME_KEEP`, default 8) so it never runs full

@@ -89,6 +89,15 @@ def init_db() -> None:
             con.execute("ALTER TABLE photos ADD COLUMN album_id TEXT DEFAULT ''")
         if "edits" not in cols:
             con.execute("ALTER TABLE photos ADD COLUMN edits TEXT DEFAULT '{}'")
+        if "position" not in cols:
+            con.execute("ALTER TABLE photos ADD COLUMN position INTEGER DEFAULT 0")
+            con.execute("UPDATE photos SET position=(SELECT COUNT(*) FROM photos q WHERE q.created_at<=photos.created_at)")
+        if "position" not in [r["name"] for r in con.execute("PRAGMA table_info(albums)")]:
+            con.execute("ALTER TABLE albums ADD COLUMN position INTEGER DEFAULT 0")
+            con.execute(
+                "UPDATE albums SET position=(SELECT COUNT(*) FROM albums q"
+                " WHERE q.name COLLATE NOCASE<=albums.name COLLATE NOCASE)"
+            )
         defaults = {
             "active_album": "",  # leeg = alle foto's
             "enabled": "1",
@@ -187,21 +196,31 @@ async def push_to_frame(photo_id: str) -> None:
         log.info("Foto %s staat op de lijst", photo_id)
 
 
+# Rotation and grid order: albums in their set order, photos without an album last.
+ORDER_ALL = "LEFT JOIN albums a ON a.id=p.album_id ORDER BY a.position IS NULL, a.position, p.position, p.created_at"
+ORDER_ALBUM = "WHERE p.album_id=? ORDER BY p.position, p.created_at"
+
+
+def ordered_photos(con: sqlite3.Connection, album: str | None, cols: str = "p.*") -> list[sqlite3.Row]:
+    if album is None:
+        return con.execute(f"SELECT {cols} FROM photos p {ORDER_ALL}").fetchall()
+    return con.execute(f"SELECT {cols} FROM photos p {ORDER_ALBUM}", (album,)).fetchall()
+
+
 def pick_next() -> str | None:
     s = get_settings()
-    sql = "SELECT id FROM photos {} ORDER BY COALESCE(last_shown_at,0), created_at"
     with db() as con:
-        if s["active_album"]:
-            rows = con.execute(sql.format("WHERE album_id=?"), (s["active_album"],)).fetchall()
-        else:
-            rows = con.execute(sql.format("")).fetchall()
-    ids = [r["id"] for r in rows if r["id"] != s["current_id"]] or [r["id"] for r in rows]
-    if not ids:
+        rows = ordered_photos(con, s["active_album"] or None, "p.id, p.last_shown_at")
+    if not rows:
         return None
+    ids = [r["id"] for r in rows]
     if s["mode"] == "random":
-        pool = ids[: max(1, len(ids) // 2)]  # willekeurig uit minst recent getoond
-        return random.choice(pool)
-    return ids[0]
+        by_age = sorted(rows, key=lambda r: r["last_shown_at"] or 0)
+        pool = [r["id"] for r in by_age if r["id"] != s["current_id"]] or ids
+        return random.choice(pool[: max(1, len(pool) // 2)])  # willekeurig uit minst recent getoond
+    if s["current_id"] not in ids:
+        return ids[0]
+    return ids[(ids.index(s["current_id"]) + 1) % len(ids)]
 
 
 async def rotate() -> None:
@@ -410,6 +429,26 @@ class MoveIn(BaseModel):
     album_id: str
 
 
+class OrderIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=2000)
+
+
+def set_order(table: Literal["photos", "albums"], ids: list[str]) -> None:
+    """Give the listed rows positions 1..n in the given order."""
+    if len(set(ids)) != len(ids):
+        raise HTTPException(400, "Dubbele id in volgorde")
+    with db() as con:
+        marks = ",".join("?" * len(ids))
+        known = con.execute(f"SELECT COUNT(*) FROM {table} WHERE id IN ({marks})", ids).fetchone()[0]
+        if known != len(ids):
+            raise HTTPException(400, "Onbekende id in volgorde")
+        con.executemany(f"UPDATE {table} SET position=? WHERE id=?", list(enumerate(ids, 1)))
+
+
+def next_position(con: sqlite3.Connection, table: Literal["photos", "albums"]) -> int:
+    return con.execute(f"SELECT COALESCE(MAX(position), 0) + 1 FROM {table}").fetchone()[0]
+
+
 class BulkIn(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=1000)
     action: Literal["delete", "move"]
@@ -439,7 +478,7 @@ def list_albums():
             """SELECT a.id, a.name, COUNT(p.id) AS count,
                       (SELECT id FROM photos WHERE album_id=a.id ORDER BY created_at DESC LIMIT 1) AS cover
                FROM albums a LEFT JOIN photos p ON p.album_id=a.id
-               GROUP BY a.id ORDER BY a.name COLLATE NOCASE"""
+               GROUP BY a.id ORDER BY a.position, a.name COLLATE NOCASE"""
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -451,8 +490,17 @@ def create_album(body: AlbumIn):
         raise HTTPException(400, "Naam is leeg")
     aid = uuid.uuid4().hex[:10]
     with db() as con:
-        con.execute("INSERT INTO albums VALUES(?,?,?)", (aid, name, time.time()))
+        con.execute(
+            "INSERT INTO albums(id,name,created_at,position) VALUES(?,?,?,?)",
+            (aid, name, time.time(), next_position(con, "albums")),
+        )
     return {"id": aid, "name": name}
+
+
+@app.put("/api/albums/order", dependencies=[Depends(auth)])
+def order_albums(body: OrderIn):
+    set_order("albums", body.ids)
+    return {"ok": True}
 
 
 @app.put("/api/albums/{aid}", dependencies=[Depends(auth)])
@@ -482,20 +530,30 @@ def delete_album(aid: str, with_photos: bool = False):
 @app.get("/api/photos", dependencies=[Depends(auth)])
 def list_photos(album: str | None = None):
     with db() as con:
-        if album is None:
-            rows = con.execute("SELECT * FROM photos ORDER BY created_at DESC").fetchall()
-        else:
-            rows = con.execute(
-                "SELECT * FROM photos WHERE album_id=? ORDER BY created_at DESC", (album,)
-            ).fetchall()
+        rows = ordered_photos(con, album)
     return [{**dict(r), "edits": json.loads(r["edits"] or "{}")} for r in rows]
+
+
+@app.put("/api/photos/order", dependencies=[Depends(auth)])
+def order_photos(body: OrderIn):
+    set_order("photos", body.ids)
+    return {"ok": True}
+
+
+def move_photos(ids: list[str], album_id: str) -> None:
+    """Moved photos go to the end of their new album, in the given order."""
+    with db() as con:
+        start = next_position(con, "photos")
+        con.executemany(
+            "UPDATE photos SET album_id=?, position=? WHERE id=? AND album_id IS NOT ?",
+            [(album_id, start + i, pid, album_id) for i, pid in enumerate(ids)],
+        )
 
 
 @app.put("/api/photos/{pid}/album", dependencies=[Depends(auth)])
 def move_photo(pid: str, body: MoveIn):
     photo_dir(pid)
-    with db() as con:
-        con.execute("UPDATE photos SET album_id=? WHERE id=?", (body.album_id, pid))
+    move_photos([pid], body.album_id)
     return {"ok": True}
 
 
@@ -515,8 +573,8 @@ async def upload(files: list[UploadFile] = File(...), album: str = ""):
             continue
         with db() as con:
             con.execute(
-                "INSERT INTO photos(id,name,created_at,album_id) VALUES(?,?,?,?)",
-                (pid, f.filename, time.time(), album),
+                "INSERT INTO photos(id,name,created_at,album_id,position) VALUES(?,?,?,?,?)",
+                (pid, f.filename, time.time(), album, next_position(con, "photos")),
             )
         added.append(pid)
     return {"added": added, "failed": failed}
@@ -543,8 +601,7 @@ def bulk(body: BulkIn):
     if body.action == "delete":
         delete_photos(body.ids)
     else:
-        with db() as con:
-            con.executemany("UPDATE photos SET album_id=? WHERE id=?", [(body.album_id, pid) for pid in body.ids])
+        move_photos(body.ids, body.album_id)
     return {"ok": True, "count": len(body.ids)}
 
 
