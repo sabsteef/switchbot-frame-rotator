@@ -250,3 +250,47 @@ def test_frame_keep_setting(tmp_path, value, keep):
 def test_frame_keep_rejects_bad_values(tmp_path, bad):
     with pytest.raises(ValueError):
         FrameConfig.from_env({**ENV, "FRAME_KEEP": bad}, tmp_path)
+
+
+class _FakeManager:
+    """habluetooth manager that hears the frame only after `heard_after_restarts` proxy restarts."""
+
+    def __init__(self, link, heard_after_restarts):
+        self.link, self.heard_after = link, heard_after_restarts
+
+    def async_ble_device_from_address(self, mac, connectable):
+        return "device" if self.link.restarts >= self.heard_after else None
+
+
+def _fake_proxy(link, monkeypatch, heard_after_restarts):
+    link.restarts = 0
+
+    async def restart():
+        link.restarts += 1
+
+    monkeypatch.setattr(link, "_restart_proxy", restart)
+    monkeypatch.setattr(link_mod.habluetooth, "get_manager", lambda: _FakeManager(link, heard_after_restarts))
+    monkeypatch.setattr(link_mod, "STALE_AFTER_S", 0)
+    monkeypatch.setattr(link_mod, "ADVERT_WAIT_S", 0)
+
+
+async def test_frame_heard_without_restart(link, monkeypatch):
+    _fake_proxy(link, monkeypatch, heard_after_restarts=0)
+
+    assert await link._ble_device() == "device"
+    assert link.restarts == 0
+
+
+async def test_stuck_proxy_is_reconnected_once(link, monkeypatch):
+    _fake_proxy(link, monkeypatch, heard_after_restarts=1)
+
+    assert await link._ble_device() == "device"
+    assert link.restarts == 1
+
+
+async def test_not_heard_after_reconnect_gives_clear_error(link, monkeypatch):
+    _fake_proxy(link, monkeypatch, heard_after_restarts=99)
+
+    with pytest.raises(FrameError, match="hoort de lijst niet"):
+        await link._ble_device()
+    assert link.restarts == 1

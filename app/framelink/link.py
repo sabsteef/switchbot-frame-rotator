@@ -25,6 +25,9 @@ from .workflow import async_show_image
 log = logging.getLogger("frame.link")
 
 ADVERT_WAIT_S = 180  # the frame advertises rarely; give the proxy time to hear it
+# The ESP link can stay "connected" while adverts stop arriving. If the frame is not
+# heard within this time, reconnect the proxy once and wait again.
+STALE_AFTER_S = 90
 DEFAULT_KEEP = 8  # photos left on the frame after a change: below 10 avoids the full-frame quirks
 REQUIRED = ("ESP_HOST", "FRAME_MAC", "SWITCHBOT_TOKEN", "SWITCHBOT_SECRET", "SWITCHBOT_EMAIL", "SWITCHBOT_PASSWORD")
 
@@ -156,18 +159,30 @@ class FrameLink:
     async def start(self) -> None:
         self._session = ClientSession()
         await _QuietManager().async_setup()
+        self._start_proxy()
+
+    async def stop(self) -> None:
+        await self._stop_proxy()
+        if self._session is not None:
+            await self._session.close()
+
+    def _start_proxy(self) -> None:
         self._proxy = APIConnectionManager({"address": self.cfg.esp_host, "noise_psk": self.cfg.esp_noise_psk})
         # Doesn't block startup: the proxy may be offline; aioesphomeapi keeps reconnecting.
         self._proxy_task = asyncio.create_task(self._proxy.start())
         log.info("Bluetooth-proxy: verbinden met %s", self.cfg.esp_host)
 
-    async def stop(self) -> None:
+    async def _stop_proxy(self) -> None:
         if self._proxy is not None:
             await self._proxy.stop()
         if self._proxy_task is not None:
             self._proxy_task.cancel()
-        if self._session is not None:
-            await self._session.close()
+        self._proxy = self._proxy_task = None
+
+    async def _restart_proxy(self) -> None:
+        log.warning("ESP hoort de lijst niet: Bluetooth-proxy opnieuw verbinden")
+        await self._stop_proxy()
+        self._start_proxy()
 
     # ---------- helpers ----------
     async def _encryption_key(self) -> tuple[str, str]:
@@ -202,16 +217,25 @@ class FrameLink:
                 raise FrameError(f"Inloggen bij SwitchBot mislukt: {err}") from err
         return self._account
 
-    async def _ble_device(self):
+    async def _wait_for_frame(self, seconds: float):
         manager = habluetooth.get_manager()
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + ADVERT_WAIT_S
+        deadline = loop.time() + seconds
         while (device := manager.async_ble_device_from_address(self.cfg.frame_mac, True)) is None:
-            if loop.time() > deadline:
-                raise FrameError(
-                    f"De ESP ({self.cfg.esp_host}) hoort de lijst niet. Staat de ESP aan en dicht genoeg bij de lijst?"
-                )
+            if loop.time() >= deadline:
+                return None
             await asyncio.sleep(1)
+        return device
+
+    async def _ble_device(self):
+        device = await self._wait_for_frame(STALE_AFTER_S)
+        if device is None:
+            await self._restart_proxy()
+            device = await self._wait_for_frame(ADVERT_WAIT_S)
+        if device is None:
+            raise FrameError(
+                f"De ESP ({self.cfg.esp_host}) hoort de lijst niet. Staat de ESP aan en dicht genoeg bij de lijst?"
+            )
         return device
 
     async def _frame(self) -> _ArtFrame:
