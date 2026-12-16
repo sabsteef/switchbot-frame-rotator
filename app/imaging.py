@@ -33,14 +33,24 @@ class Edits(BaseModel):
 
 
 def open_upload(raw: bytes) -> Image.Image:
-    """Decode an upload (JPEG/PNG/HEIC...), upright and RGB, at most MAX_ORIGINAL_SIDE."""
+    """Decode an upload (JPEG/PNG/HEIC...), upright and RGB, at most MAX_ORIGINAL_SIDE.
+
+    Shrink first, then turn and convert: a 48 MP photo is ~145 MB per full-size copy,
+    and the container has 1 GB (HEIC cannot decode smaller).
+    """
     try:
         im = Image.open(io.BytesIO(raw))
-        im = ImageOps.exif_transpose(im).convert("RGB")
+        orientation = im.getexif().get(0x0112)
+        scale = MAX_ORIGINAL_SIDE / max(im.size)
+        if scale < 1:  # JPEG only: decode at 1/2, 1/4 or 1/8 size, still at least the target
+            im.draft("RGB", (int(im.width * scale), int(im.height * scale)))
+        if im.mode not in ("RGB", "L", "RGBA", "CMYK"):
+            im = im.convert("RGB")
+        im.thumbnail((MAX_ORIGINAL_SIDE, MAX_ORIGINAL_SIDE), Image.LANCZOS)
+        im = ImageOps.exif_transpose(im) if orientation else im
+        return im.convert("RGB")
     except Exception as err:  # Pillow raises many types for bad input
         raise ValueError("Geen geldige afbeelding") from err
-    im.thumbnail((MAX_ORIGINAL_SIDE, MAX_ORIGINAL_SIDE), Image.LANCZOS)
-    return im
 
 
 def to_jpeg(im: Image.Image, quality: int = ORIGINAL_QUALITY) -> bytes:

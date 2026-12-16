@@ -115,6 +115,16 @@ def init_db() -> None:
         }
         for k, v in defaults.items():
             con.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
+        known = {r["id"] for r in con.execute("SELECT id FROM photos")}
+    remove_orphans(known)
+
+
+def remove_orphans(known: set[str]) -> None:
+    """Folders left by an upload that never finished (for example a crash): no photo uses them."""
+    for folder in PHOTOS.iterdir():
+        if folder.is_dir() and PHOTO_ID.fullmatch(folder.name) and folder.name not in known:
+            shutil.rmtree(folder, ignore_errors=True)
+            log.info("Losse map opgeruimd: %s", folder.name)
 
 
 def get_settings() -> dict:
@@ -154,6 +164,9 @@ def write_frame(im: Image.Image, edits: Edits, folder: Path) -> None:
     frame = imaging.render(im, edits, (FRAME_W, FRAME_H), FIT_MODE)
     (folder / "frame.jpg").write_bytes(imaging.frame_jpeg(frame, MAX_BYTES))
     (folder / "thumb.jpg").write_bytes(imaging.thumbnail(frame))
+
+
+PROCESS_LOCK = asyncio.Semaphore(1)
 
 
 def process(raw: bytes, folder: Path) -> None:
@@ -566,7 +579,8 @@ async def upload(files: list[UploadFile] = File(...), album: str = ""):
         folder = PHOTOS / pid
         folder.mkdir(parents=True)
         try:
-            await asyncio.to_thread(process, raw, folder)
+            async with PROCESS_LOCK:  # one big photo in memory at a time
+                await asyncio.to_thread(process, raw, folder)
         except Exception as e:  # noqa: BLE001
             shutil.rmtree(folder, ignore_errors=True)
             failed.append({"name": f.filename, "error": str(e)})

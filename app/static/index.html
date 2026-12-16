@@ -517,19 +517,20 @@ async function logout() { await api("/api/logout", { method: "POST" }); closeShe
 
 async function upload(files) {
   if (!files?.length) return;
-  const list = [...files]; let done = 0, failed = 0;
+  const list = [...files]; let done = 0, failed = 0, reason = "";
   const album = S.album && S.album !== "" ? S.album : "";
   $("upProgress").hidden = false;
   for (const f of list) {
     $("upText").textContent = `Uploaden ${done + 1} van ${list.length}…`;
     const fd = new FormData(); fd.append("files", f, f.name);
     try { const r = await api(`/api/photos?album=${encodeURIComponent(album)}`, { method: "POST", body: fd });
-      failed += r.failed.length; }
-    catch { failed++; }
+      failed += r.failed.length; reason ||= r.failed[0]?.error || ""; }
+    catch (e) { failed++; reason ||= e.message; }
     done++; $("upBar").style.width = `${(done / list.length) * 100}%`;
   }
   $("upProgress").hidden = true; $("upBar").style.width = "0"; $("file").value = "";
-  toast(failed ? `${done - failed} toegevoegd, ${failed} mislukt` : `${done} foto${done === 1 ? "" : "'s"} toegevoegd`);
+  toast(failed ? `${done - failed} toegevoegd, ${failed} mislukt: ${reason}` : `${done} foto${done === 1 ? "" : "'s"} toegevoegd`,
+    failed ? 6000 : 2500);
   load();
 }
 
